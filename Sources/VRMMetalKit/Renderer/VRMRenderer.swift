@@ -1890,12 +1890,12 @@ public final class VRMRenderer: NSObject, @unchecked Sendable {
                         item.renderOrder = 3  // faceEyeline
                         faceEyelineCount += 1
                         vrmLog("  → Assigned to: eyeline queue (order=3)")
-                    } else if item.materialNameLower.contains("highlight") {
+                    } else if item.materialNameLower.contains("highlight") || item.materialNameLower.contains("shadow") {
                         item.faceCategory = "highlight"
                         item.renderOrder = 6  // faceHighlight
                         faceHighlightCount += 1
                         vrmLog("  → Assigned to: highlight queue (order=6)")
-                    } else if item.materialNameLower.contains("eye") {
+                    } else if item.materialNameLower.contains("eye") || item.materialNameLower.contains("whiteball") || item.materialNameLower.contains("sclera") {
                         item.faceCategory = "eye"
                         item.renderOrder = 5  // faceEye
                         faceEyeCount += 1
