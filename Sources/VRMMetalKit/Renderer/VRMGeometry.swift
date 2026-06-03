@@ -1613,6 +1613,25 @@ public class VRMMaterial {
                 baseColorFactor = SIMD4<Float>(r, g, b, a)
             }
 
+            // VRM 0.x: Convert _EmissionColor → emissiveFactor (sRGB to Linear).
+            // Many VRM 0.x materials use _Color=[0,0,0,1] + _EmissionColor=[1,1,1,1]
+            // to make sclera/highlights self-illuminate at full brightness.
+            if let emissionVec = vrm0Prop.vectorProperties["_EmissionColor"], emissionVec.count >= 3 {
+                let er = sRGBToLinear(emissionVec[0])
+                let eg = sRGBToLinear(emissionVec[1])
+                let eb = sRGBToLinear(emissionVec[2])
+                if er > 0 || eg > 0 || eb > 0 {
+                    emissiveFactor = SIMD3<Float>(er, eg, eb)
+                }
+            }
+            // VRM 0.x: Bind _EmissionMap → emissiveTexture when emission is non-zero.
+            if emissiveFactor.x > 0 || emissiveFactor.y > 0 || emissiveFactor.z > 0 {
+                if let emissionTexIdx = vrm0Prop.textureProperties["_EmissionMap"],
+                   emissionTexIdx < textures.count {
+                    emissiveTexture = textures[emissionTexIdx]
+                }
+            }
+
             // Get renderQueue from VRM 0.x material (used for sorting transparent materials)
             if let queue = vrm0Prop.renderQueue {
                 renderQueue = queue
