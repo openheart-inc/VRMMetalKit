@@ -501,6 +501,10 @@ public final class VRMRenderer: NSObject, @unchecked Sendable {
     /// - Note: The model must have spring bone data for this to have any effect.
     public var enableSpringBone: Bool = false
 
+    /// Whether spring-bone data for the current model has been uploaded to the GPU
+    /// compute system. Reset by every ``loadModel(_:initializeSpringBone:)``.
+    public private(set) var isSpringBoneInitialized: Bool = false
+
     /// Override for the spring-bone simulation timestep. When `nil` (the default),
     /// the renderer measures actual wall-clock elapsed time between draws via
     /// `CACurrentMediaTime()`. When set, this exact value (seconds) is passed
@@ -853,8 +857,14 @@ public final class VRMRenderer: NSObject, @unchecked Sendable {
     /// ```
     ///
     /// - Note: Loading a new model invalidates cached render data and reinitializes all subsystems.
-    public func loadModel(_ model: VRMModel) {
+    /// - Parameters:
+    ///   - model: The VRM model to render.
+    ///   - initializeSpringBone: Prepare spring-bone physics now (the default). Pass `false`
+    ///     to attach the model first and call ``initializeSpringBoneIfNeeded()`` later, e.g. for
+    ///     models loaded with ``VRMSpringBoneInitializationPolicy/deferred``.
+    public func loadModel(_ model: VRMModel, initializeSpringBone: Bool = true) {
         self.model = model
+        isSpringBoneInitialized = false
 
         // PERFORMANCE: Invalidate cached render items when model changes
         cacheNeedsRebuild = true
@@ -923,18 +933,9 @@ public final class VRMRenderer: NSObject, @unchecked Sendable {
         }
 
         // Initialize SpringBone GPU compute system if available
-        if model.springBone != nil {
+        if initializeSpringBone {
             do {
-                springBoneComputeSystem?.springBoneOverride = self.springBoneOverride
-                try springBoneComputeSystem?.populateSpringBoneData(model: model)
-                vrmLog("[VRMRenderer] SpringBone GPU compute system initialized")
-                vrmLog("  - Total bones: \(model.springBoneBuffers?.numBones ?? 0)")
-                vrmLog("  - Sphere colliders: \(model.springBoneBuffers?.numSpheres ?? 0)")
-                vrmLog("  - Capsule colliders: \(model.springBoneBuffers?.numCapsules ?? 0)")
-
-                // Warm up physics to prevent initial bounce/oscillation
-                // This zeros velocity and runs silent physics steps to settle bones
-                springBoneComputeSystem?.warmupPhysics(model: model, steps: 30)
+                try initializeSpringBoneIfNeeded()
             } catch {
                 vrmLog("[VRMRenderer] Failed to initialize SpringBone GPU: \(error)")
             }
@@ -948,6 +949,47 @@ public final class VRMRenderer: NSObject, @unchecked Sendable {
             lookAtController?.target = .camera
             vrmLog("[VRMRenderer] LookAt controller initialized - DISABLED by default")
         }
+    }
+
+    /// Prepares spring-bone physics for the current model if it has not been prepared yet.
+    ///
+    /// Covers the model side for models loaded with ``VRMSpringBoneInitializationPolicy/deferred``
+    /// (chain expansion, collider augmentation, GPU buffers), then uploads the data to the
+    /// compute system and warms it up. Enable ``enableSpringBone`` afterwards to simulate.
+    ///
+    /// - Returns: `true` if initialization ran in this call; `false` if there was nothing to do
+    ///   (no model, no spring-bone data, policy `.disabled`, no compute system, or already
+    ///   initialized — check ``isSpringBoneInitialized`` for the last case).
+    @discardableResult
+    public func initializeSpringBoneIfNeeded() throws -> Bool {
+        guard let model = model,
+              model.springBone != nil,
+              model.springBoneInitializationPolicy != .disabled,
+              !isSpringBoneInitialized,
+              let springBoneComputeSystem = springBoneComputeSystem else {
+            return false
+        }
+
+        // `.immediate` models already did this during load.
+        if model.springBoneInitializationPolicy == .deferred, model.springBoneBuffers == nil {
+            try model.initializeSpringBoneGPUSystem(
+                device: model.device ?? device,
+                augmentColliders: model.springBoneAugmentColliders
+            )
+        }
+
+        springBoneComputeSystem.springBoneOverride = self.springBoneOverride
+        try springBoneComputeSystem.populateSpringBoneData(model: model)
+        vrmLog("[VRMRenderer] SpringBone GPU compute system initialized")
+        vrmLog("  - Total bones: \(model.springBoneBuffers?.numBones ?? 0)")
+        vrmLog("  - Sphere colliders: \(model.springBoneBuffers?.numSpheres ?? 0)")
+        vrmLog("  - Capsule colliders: \(model.springBoneBuffers?.numCapsules ?? 0)")
+
+        // Warm up physics to prevent initial bounce/oscillation
+        // This zeros velocity and runs silent physics steps to settle bones
+        springBoneComputeSystem.warmupPhysics(model: model, steps: 30)
+        isSpringBoneInitialized = true
+        return true
     }
 
     // MARK: - Compute Pass for Morphs

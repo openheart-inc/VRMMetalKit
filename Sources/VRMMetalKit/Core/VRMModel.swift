@@ -153,6 +153,14 @@ public class VRMModel: @unchecked Sendable {
     /// Global parameters for spring bone physics (gravity, wind, substeps).
     public var springBoneGlobalParams: SpringBoneGlobalParams?
 
+    /// How spring bones were requested to be prepared when this model was loaded.
+    /// See ``VRMSpringBoneInitializationPolicy``.
+    public internal(set) var springBoneInitializationPolicy: VRMSpringBoneInitializationPolicy = .immediate
+
+    /// The collider augmentation choice from load, applied when a deferred
+    /// spring-bone setup runs later.
+    var springBoneAugmentColliders: Bool = true
+
     /// Texture indices used as outline-width mask (linear R8, not sRGB).
     public var outlineWidthMaskTextureIndices: Set<Int> = []
 
@@ -531,10 +539,15 @@ public class VRMModel: @unchecked Sendable {
         // Load resources with buffer data
         try await model.loadResources(binaryData: binaryData, context: context)
 
-        // Initialize SpringBone GPU system if device and spring bone data present
-        if let device = device, model.springBone != nil {
+        let springBonePolicy = context?.options.springBoneInitializationPolicy ?? .immediate
+        let augmentColliders = context?.options.augmentSpringBoneColliders ?? true
+        model.springBoneInitializationPolicy = springBonePolicy
+        model.springBoneAugmentColliders = augmentColliders
+
+        // Initialize SpringBone GPU system if device and spring bone data present.
+        // `.deferred` leaves it to `VRMRenderer.initializeSpringBoneIfNeeded()`.
+        if springBonePolicy == .immediate, let device = device, model.springBone != nil {
             await context?.updatePhase(.initializingPhysics, progress: 0.5)
-            let augmentColliders = context?.options.augmentSpringBoneColliders ?? true
             try model.initializeSpringBoneGPUSystem(device: device, augmentColliders: augmentColliders)
             await context?.updatePhase(.initializingPhysics, progress: 1.0)
         }
