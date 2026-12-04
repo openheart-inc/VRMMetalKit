@@ -23,6 +23,24 @@
 
 import Foundation
 
+// MARK: - VRMSpringBoneInitializationPolicy
+
+/// When ``VRMModel/load(from:device:options:)`` prepares the spring-bone GPU system.
+///
+/// Spring-bone setup (VRM 0.0 chain expansion, collider augmentation, GPU buffer
+/// allocation, and the renderer's data upload and warm-up) can be moved after the
+/// first frame so a model becomes visible sooner.
+public enum VRMSpringBoneInitializationPolicy: Sendable, Equatable {
+    /// Prepare spring bones during load and when the model is attached to a renderer (the default).
+    case immediate
+    /// Skip spring-bone setup during load. Attach with
+    /// ``VRMRenderer/loadModel(_:initializeSpringBone:)`` passing `false`, then call
+    /// ``VRMRenderer/initializeSpringBoneIfNeeded()`` when convenient (e.g. after the first frame).
+    case deferred
+    /// Never prepare spring bones for this model.
+    case disabled
+}
+
 // MARK: - VRMLoadingPhase
 
 /// Distinct stages reported by ``VRMLoadingOptions/progressCallback`` while loading a VRM model.
@@ -252,6 +270,9 @@ public struct VRMLoadingOptions: Sendable {
     /// positions differ from pre-#309 versions on affected models.
     public let augmentSpringBoneColliders: Bool
 
+    /// When spring bones are prepared. Defaults to ``VRMSpringBoneInitializationPolicy/immediate``.
+    public let springBoneInitializationPolicy: VRMSpringBoneInitializationPolicy
+
     /// Creates loading options.
     ///
     /// - Parameters:
@@ -260,18 +281,21 @@ public struct VRMLoadingOptions: Sendable {
     ///   - enableCancellation: Whether to check for Task cancellation (default: true).
     ///   - optimizations: Performance optimizations to apply (default: .default).
     ///   - augmentSpringBoneColliders: Synthesize bone-derived colliders additive to authored ones (default: true).
+    ///   - springBoneInitializationPolicy: When spring bones are prepared (default: `.immediate`).
     public init(
         progressCallback: (@Sendable (VRMLoadingProgress) -> Void)? = nil,
         progressUpdateInterval: TimeInterval = 0.1,
         enableCancellation: Bool = true,
         optimizations: VRMLoadingOptimization = .default,
-        augmentSpringBoneColliders: Bool = true
+        augmentSpringBoneColliders: Bool = true,
+        springBoneInitializationPolicy: VRMSpringBoneInitializationPolicy = .immediate
     ) {
         self.progressCallback = progressCallback
         self.progressUpdateInterval = progressUpdateInterval
         self.enableCancellation = enableCancellation
         self.optimizations = optimizations
         self.augmentSpringBoneColliders = augmentSpringBoneColliders
+        self.springBoneInitializationPolicy = springBoneInitializationPolicy
     }
     
     /// Default options: no progress callback, cancellation enabled, ``VRMLoadingOptimization/default`` optimizations.
